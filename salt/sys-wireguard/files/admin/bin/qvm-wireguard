@@ -50,18 +50,25 @@ qvm-run --no-gui -u root -- "${qube}" cp -- "${user_conf}" "${system_conf}"
 ## TOFU
 # shellcheck disable=SC2016
 endpoint="$(qvm-run --no-gui -p -u root -- "${qube}" \
-  awk -- '/Endpoint/{print $3}' "${system_conf}")"
-if printf '%s\n' "${endpoint}" | grep -qF -e "["; then
-  ip="${ip##[\[]}"
-  ip="${ip%%\]*}"
-  port="${endpoint##*:}"
-else
-  ip="${endpoint%%:*}"
-  port="${endpoint##*:}"
-fi
+  awk -- 'tolower($0) ~ /^[[:space:]]*endpoint[[:space:]]*=/ {
+    sub(/#.*/, ""); sub(/^[^=]*=/, ""); gsub(/[[:space:]]/, "")
+    print tolower($0); exit
+  }' "${system_conf}")"
+case "${endpoint}" in
+  "["*"]:"*)
+    ip="${endpoint%%\]:*}"; ip="${ip#\[}"; port="${endpoint#*\]:}"
+    case "${ip}" in *[!0-9a-f:]*) ip="";; *) ;; esac;;
+  *:*)
+    ip="${endpoint%:*}"; port="${endpoint##*:}"
+    case "${ip}" in *[!0-9a-z.-]*) ip="";; *) ;; esac;;
+  *) ip=""; port="";;
+esac
+case "${port}" in *[!0-9]*|??????*) port="";; *) ;; esac
 
-if test -z "${ip}" || test -z "${port}";then
-  printf '%s\n' "Endpoint (IP:Port) not found: ${system_conf}" >&2
+if test -z "${ip}" || test -z "${port}" ||
+  test "${port}" -lt 1 || test "${port}" -gt 65535
+then
+  printf '%s\n' "Endpoint (IP:Port) not found or invalid: ${system_conf}" >&2
   exit 1
 fi
 
